@@ -25,7 +25,7 @@ data_dir = 'train-curat-dataset'
 model_name      = "vit_base_patch16_224"
 num_classes     = 7
 batch_size      = 16
-num_epochs      = 2
+num_epochs      = 200
 feature_extract = False
 
 CHECKPOINT_PATH = 'checkpoint_best.pth'
