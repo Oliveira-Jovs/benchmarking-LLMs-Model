@@ -25,7 +25,7 @@ data_dir = 'train-curat-dataset'
 
 model_name      = "vit_base_patch16_224"
 num_classes     = 7
-batch_size      = 4
+batch_size      = 16
 num_epochs      = 200
 feature_extract = False
 
@@ -90,7 +90,7 @@ image_datasets = {
 }
 dataloaders = {
     x: torch.utils.data.DataLoader(
-        image_datasets[x], batch_size=batch_size, shuffle=True, num_workers=0
+        image_datasets[x], batch_size=batch_size, shuffle=True, num_workers=4
     )
     for x in ['train', 'val', 'test']
 }
@@ -317,7 +317,7 @@ conf_mat      = confusion_matrix(all_labels, all_preds)
 class_report  = classification_report(all_labels, all_preds, target_names=class_names)
 
 log.info(f"\nConfusion Matrix:\n{conf_mat}")
-log.info(f"\nClassification Report:\n{class_report}")
+log.info(f"\nClassification Report:\n{class_report}")   
 
 # Salva confusion matrix como imagem
 plt.figure(figsize=(10, 8))

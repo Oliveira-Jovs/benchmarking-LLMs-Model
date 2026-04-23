@@ -1,7 +1,8 @@
-python => 3.8
-matplotlib==3.7.1
-torch==1.13.1
-torchvision==0.4.2
-pandas==2.0.3
-scikit-learn==1.2.23
-seaborn==0.12.2
+matplotlib
+torch
+torchvision
+pandas
+scikit-learn
+seaborn
+timm
+numpy
