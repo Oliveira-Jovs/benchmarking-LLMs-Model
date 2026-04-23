@@ -6,6 +6,7 @@ from torchvision import datasets, transforms
 import time
 import copy
 import os
+import logging
 
 import numpy as np
 import matplotlib
@@ -19,12 +20,12 @@ import pandas as pd
 # ─────────────────────────────────────────
 # Configurações
 # ─────────────────────────────────────────
-device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
+    
 data_dir = 'train-curat-dataset'
 
 model_name      = "vit_base_patch16_224"
 num_classes     = 7
-batch_size      = 16
+batch_size      = 4
 num_epochs      = 200
 feature_extract = False
 
@@ -33,6 +34,29 @@ WEIGHTS_PATH    = 'nn-vt-org-weights.pth'
 RESULTS_DIR     = 'results'
 os.makedirs(RESULTS_DIR, exist_ok=True)
 
+
+
+# ─────────────────────────────────────────
+# Logger
+# ─────────────────────────────────────────
+log_path = os.path.join(RESULTS_DIR, 'training_log.txt')
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s | %(message)s',
+    datefmt='%Y-%m-%d %H:%M:%S',
+    handlers=[
+        logging.FileHandler(log_path, mode='a'),
+        logging.StreamHandler()
+    ])
+log = logging.getLogger()
+
+
+device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
+log.info(f"Usando dispositivo: {device}")
+
+if torch.cuda.is_available():
+    log.info(f"VRAM usada: {torch.cuda.memory_allocated()/1024**2:.1f} MB")
+    log.info(f"VRAM total: {torch.cuda.get_device_properties(0).total_memory/1024**2:.1f} MB")
 # ─────────────────────────────────────────
 # Transformações
 # ─────────────────────────────────────────
@@ -66,7 +90,7 @@ image_datasets = {
 }
 dataloaders = {
     x: torch.utils.data.DataLoader(
-        image_datasets[x], batch_size=batch_size, shuffle=True, num_workers=4
+        image_datasets[x], batch_size=batch_size, shuffle=True, num_workers=0
     )
     for x in ['train', 'val', 'test']
 }
@@ -82,7 +106,7 @@ def initialize_model(model_name, num_classes, feature_extract, use_pretrained=Tr
             'vit_base_patch16_224', pretrained=use_pretrained, num_classes=num_classes
         )
     else:
-        print("Invalid model name, exiting...")
+        log.info("Invalid model name, exiting...")
         exit()
     return model_ft
 
@@ -120,7 +144,7 @@ train_loss_hist = []
 val_loss_hist   = []
 
 if os.path.exists(CHECKPOINT_PATH):
-    print(f"[Checkpoint] Retomando de '{CHECKPOINT_PATH}'...")
+    log.info(f"[Checkpoint] Retomando de '{CHECKPOINT_PATH}'...")
     checkpoint = torch.load(CHECKPOINT_PATH, map_location=device)
     model_ft.load_state_dict(checkpoint['model_state_dict'])
     optimizer_ft.load_state_dict(checkpoint['optimizer_state_dict'])
@@ -130,9 +154,9 @@ if os.path.exists(CHECKPOINT_PATH):
     val_acc_hist    = checkpoint.get('val_acc_hist', [])
     train_loss_hist = checkpoint.get('train_loss_hist', [])
     val_loss_hist   = checkpoint.get('val_loss_hist', [])
-    print(f"[Checkpoint] Época inicial: {start_epoch} | Melhor val acc: {best_acc:.4f}")
+    log.info(f"[Checkpoint] Época inicial: {start_epoch} | Melhor val acc: {best_acc:.4f}")
 else:
-    print("[Checkpoint] Nenhum checkpoint encontrado. Iniciando do zero.")
+    log.info("[Checkpoint] Nenhum checkpoint encontrado. Iniciando do zero.")
 
 # ─────────────────────────────────────────
 # Treinamento
@@ -145,8 +169,9 @@ def train_model(model, dataloaders, criterion, optimizer, num_epochs,
     best_model_wts = copy.deepcopy(model.state_dict())
 
     for epoch in range(start_epoch, num_epochs):
-        print(f'\nÉpoca {epoch}/{num_epochs - 1}')
-        print('-' * 30)
+        epoch_start = time.time()
+        log.info(f'\nÉpoca {epoch}/{num_epochs - 1}')
+        log.info('-' * 30)
 
         for phase in ['train', 'val']:
             model.train() if phase == 'train' else model.eval()
@@ -175,8 +200,8 @@ def train_model(model, dataloaders, criterion, optimizer, num_epochs,
             epoch_loss = running_loss / dataset_sizes[phase]
             epoch_acc  = running_corrects.double() / dataset_sizes[phase]
 
-            print(f'  {phase:5s} | Loss: {epoch_loss:.4f} | Acc: {epoch_acc:.4f}')
-
+            log.info(f'  {phase:5s} | Loss: {epoch_loss:.4f} | Acc: {epoch_acc:.4f}')
+            
             if phase == 'val':
                 val_acc_hist.append(epoch_acc.item())
                 val_loss_hist.append(epoch_loss)
@@ -196,15 +221,17 @@ def train_model(model, dataloaders, criterion, optimizer, num_epochs,
                         'train_loss_hist':     train_loss_hist,
                         'val_loss_hist':       val_loss_hist,
                     }, CHECKPOINT_PATH)
-                    print(f'  [Checkpoint] Salvo na época {epoch} | Val Acc: {best_acc:.4f}')
+                    log.info(f'  [Checkpoint] Salvo na época {epoch} | Val Acc: {best_acc:.4f}')
 
             else:  # train
                 train_acc_hist.append(epoch_acc.item())
                 train_loss_hist.append(epoch_loss)
+        epoch_time = time.time() - epoch_start
+        log.info(f"  Tempo da época: {epoch_time/60:.1f} min")
 
     time_elapsed = time.time() - since
-    print(f'\nTreinamento concluído em {time_elapsed // 60:.0f}m {time_elapsed % 60:.0f}s')
-    print(f'Melhor Val Acc: {best_acc:.4f}')
+    log.info(f'\nTreinamento concluído em {time_elapsed // 60:.0f}m {time_elapsed % 60:.0f}s')
+    log.info(f'Melhor Val Acc: {best_acc:.4f}')
 
     model.load_state_dict(best_model_wts)
     return model, train_acc_hist, val_acc_hist, train_loss_hist, val_loss_hist
@@ -223,7 +250,7 @@ model_ft, train_acc_hist, val_acc_hist, train_loss_hist, val_loss_hist = train_m
 
 # Salva pesos finais
 torch.save(model_ft.state_dict(), WEIGHTS_PATH)
-print(f'\n[Pesos] Salvos em: {WEIGHTS_PATH}')
+log.info(f'\n[Pesos] Salvos em: {WEIGHTS_PATH}')
 
 # ─────────────────────────────────────────
 # Plot: Accuracy e Loss → salvo em arquivo
@@ -252,7 +279,7 @@ def plot_training_history(train_acc, val_acc, train_loss, val_loss, save_path):
     plt.tight_layout()
     plt.savefig(save_path)
     plt.close()
-    print(f'[Plot] Curvas de treino salvas em: {save_path}')
+    log.info(f'[Plot] Curvas de treino salvas em: {save_path}')
 
 plot_training_history(
     train_acc_hist, val_acc_hist,
@@ -281,7 +308,7 @@ with torch.no_grad():
         test_corrects += torch.sum(preds == labels.data)
 
 test_acc = test_corrects.double() / dataset_sizes['test']
-print(f'\n[Teste] Acurácia: {test_acc:.4f}')
+log.info(f'\n[Teste] Acurácia: {test_acc:.4f}')
 
 # ─────────────────────────────────────────
 # Confusion Matrix + Classification Report
@@ -289,8 +316,8 @@ print(f'\n[Teste] Acurácia: {test_acc:.4f}')
 conf_mat      = confusion_matrix(all_labels, all_preds)
 class_report  = classification_report(all_labels, all_preds, target_names=class_names)
 
-print("\nConfusion Matrix:\n", conf_mat)
-print("\nClassification Report:\n", class_report)
+log.info(f"\nConfusion Matrix:\n{conf_mat}")
+log.info(f"\nClassification Report:\n{class_report}")
 
 # Salva confusion matrix como imagem
 plt.figure(figsize=(10, 8))
@@ -303,25 +330,25 @@ plt.tight_layout()
 cm_path = os.path.join(RESULTS_DIR, 'confusion_matrix.png')
 plt.savefig(cm_path)
 plt.close()
-print(f'[Plot] Confusion matrix salva em: {cm_path}')
+log.info(f'[Plot] Confusion matrix salva em: {cm_path}')
 
 # Salva classification report em .txt
 report_path = os.path.join(RESULTS_DIR, 'classification_report.txt')
 with open(report_path, 'w') as f:
     f.write(f"Test Accuracy: {test_acc:.4f}\n\n")
     f.write(f"Classification Report:\n{class_report}\n")
-print(f'[Report] Classification report salvo em: {report_path}')
+log.info(f'[Report] Classification report salvo em: {report_path}')
 
 # ─────────────────────────────────────────
 # DataFrame de resultados → CSV
 # ─────────────────────────────────────────
-actual_names    = [class_names[l] for l in all_labels]
+actual_names    = [class_names[t] for t in all_labels]
 predicted_names = [class_names[p] for p in all_preds]
 
 res = pd.DataFrame({"actual": actual_names, "predicted": predicted_names})
 csv_path = os.path.join(RESULTS_DIR, 'cura_vt_results.csv')
 res.to_csv(csv_path, index=False)
-print(f'[CSV] Resultados salvos em: {csv_path}')
+log.info(f'[CSV] Resultados salvos em: {csv_path}')
 
 # ─────────────────────────────────────────
 # Métricas finais
@@ -337,10 +364,10 @@ avg_precision = np.nanmean(precision)
 avg_recall    = np.nanmean(recall)
 avg_f1_score  = np.nanmean(f1_score)
 
-print(f"\nAccuracy:          {accuracy:.4f}")
-print(f"Avg Precision:     {avg_precision:.4f}")
-print(f"Avg Recall:        {avg_recall:.4f}")
-print(f"Avg F1-Score:      {avg_f1_score:.4f}")
+log.info(f"\nAccuracy:          {accuracy:.4f}")
+log.info(f"Avg Precision:     {avg_precision:.4f}")
+log.info(f"Avg Recall:        {avg_recall:.4f}")
+log.info(f"Avg F1-Score:      {avg_f1_score:.4f}")
 
 # Salva métricas em arquivo de texto também
 metrics_path = os.path.join(RESULTS_DIR, 'metrics_summary.txt')
@@ -349,6 +376,6 @@ with open(metrics_path, 'w') as f:
     f.write(f"Avg Precision: {avg_precision:.4f}\n")
     f.write(f"Avg Recall:    {avg_recall:.4f}\n")
     f.write(f"Avg F1-Score:  {avg_f1_score:.4f}\n")
-print(f'[Métricas] Salvas em: {metrics_path}')
+log.info(f'[Métricas] Salvas em: {metrics_path}')
 
-print('\n✅ Tudo concluído. Arquivos salvos na pasta results/')
+log.info('\n✅ Tudo concluído. Arquivos salvos na pasta results/')
